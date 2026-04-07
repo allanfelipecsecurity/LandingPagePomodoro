@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Meu Controle de Estudos</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        body { font-family: 'Inter', system_ui, sans-serif; }
+        .glass { background: rgba(255, 255, 255, 0.08); backdrop-filter: blur(12px); }
+        .calendar-day { transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+        .calendar-day:hover { transform: scale(1.08); border-color: #a855f7 !important; box-shadow: 0 0 0 4px rgba(168, 85, 247, 0.4); background-color: rgba(168, 85, 247, 0.12); }
+        .calendar-day.planejado { background-color: rgba(168, 85, 247, 0.18); border-color: #a855f7; }
+        #timer-overlay { animation: pulse 2s infinite; }
+    </style>
+</head>
+<body class="bg-zinc-950 text-zinc-100 min-h-screen">
+
+    <!-- NAVBAR -->
+    <nav class="bg-zinc-900 border-b border-zinc-800 sticky top-0 z-50">
+        <div class="max-w-screen-2xl mx-auto px-8 py-5 flex items-center justify-between">
+            <div class="flex items-center gap-x-3">
+                <div class="w-10 h-10 bg-gradient-to-br from-violet-500 to-cyan-400 rounded-2xl flex items-center justify-center text-3xl shadow-lg shadow-violet-500/50">📚</div>
+                <h1 class="text-3xl font-bold tracking-tighter bg-gradient-to-r from-violet-400 to-cyan-400 bg-clip-text text-transparent">Meu Controle de Estudos</h1>
+            </div>
+            <div class="flex gap-x-4">
+                <button onclick="limparTodosDados()" class="px-5 py-2.5 text-sm bg-red-500/10 hover:bg-red-500/20 text-red-400 rounded-2xl border border-red-500/30 flex items-center gap-2"><i class="fa-solid fa-trash"></i> Limpar dados</button>
+                <button onclick="adicionarDisciplina()" class="px-6 py-3 bg-violet-600 hover:bg-violet-500 rounded-3xl font-semibold flex items-center gap-x-2"><i class="fa-solid fa-plus"></i> Nova disciplina</button>
+            </div>
+        </div>
+    </nav>
+
+    <div class="flex max-w-screen-2xl mx-auto">
+        <!-- SIDEBAR -->
+        <div class="w-80 bg-zinc-900 border-r border-zinc-800 min-h-[calc(100vh-73px)] p-6 overflow-y-auto">
+            <h2 class="text-xl font-semibold mb-6 flex items-center gap-x-2"><i class="fa-solid fa-book"></i> Minhas Disciplinas</h2>
+            <div id="lista-disciplinas" class="space-y-3"></div>
+        </div>
+
+        <!-- CONTEÚDO PRINCIPAL -->
+        <div class="flex-1 p-8">
+            <div class="grid grid-cols-2 gap-6 mb-8">
+                <div class="glass border border-zinc-700 rounded-3xl p-6"><h3 class="font-semibold text-lg mb-4">Tempo de Estudo (Colunas)</h3><canvas id="chart-tempo" class="h-72"></canvas></div>
+                <div class="glass border border-zinc-700 rounded-3xl p-6"><h3 class="font-semibold text-lg mb-4">Pomodoros (Gráfico Redondo)</h3><canvas id="chart-pomos" class="h-72"></canvas></div>
+            </div>
+
+            <!-- CALENDÁRIO -->
+            <div class="glass border border-zinc-700 rounded-3xl p-6">
+                <div class="flex justify-between items-center mb-6">
+                    <h3 class="font-semibold text-xl flex items-center gap-x-2"><i class="fa-solid fa-calendar"></i> Calendário de Estudos</h3>
+                    <div class="flex items-center gap-x-4">
+                        <button onclick="mudarMes(-1)" class="px-4 py-2 hover:bg-zinc-800 rounded-2xl">← Anterior</button>
+                        <span id="mes-atual" class="font-medium text-lg"></span>
+                        <button onclick="mudarMes(1)" class="px-4 py-2 hover:bg-zinc-800 rounded-2xl">Próximo →</button>
+                    </div>
+                </div>
+                <div id="calendario-grid" class="grid grid-cols-7 gap-2 text-center"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- TIMER POMODORO OVERLAY -->
+    <div id="timer-overlay" class="hidden fixed inset-0 bg-black/80 flex items-center justify-center z-[9999]">
+        <div class="glass border border-violet-400 rounded-3xl p-10 w-[520px] shadow-2xl text-center">
+            <div class="flex justify-between items-center mb-6">
+                <span id="timer-icon" class="text-5xl"></span>
+                <span id="timer-disciplina" class="font-bold text-2xl"></span>
+            </div>
+            <div id="timer-display" class="text-8xl font-bold font-mono mb-2">25:00</div>
+            <div id="timer-status" class="text-emerald-400 font-medium tracking-widest mb-8">FOCO • 25 MINUTOS</div>
+            <div class="flex gap-4">
+                <button onclick="pausarTimer()" class="flex-1 py-4 bg-zinc-800 rounded-3xl font-bold">Pausar</button>
+                <button onclick="pularTimer()" class="flex-1 py-4 bg-zinc-800 rounded-3xl font-bold">Pular</button>
+                <button onclick="finalizarTimer()" class="flex-1 py-4 bg-red-500 rounded-3xl font-bold">Finalizar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL NOVA DISCIPLINA -->
+    <div id="modal-disciplina" onclick="if(event.target.id === 'modal-disciplina') fecharModalDisciplina()" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-[10000]">
+        <div class="bg-zinc-900 rounded-3xl p-8 w-full max-w-md">
+            <h3 class="text-2xl font-bold mb-6">Nova Disciplina</h3>
+            <input id="nome-disciplina" type="text" placeholder="Ex: Cálculo II" class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-6 py-4 mb-6 text-lg">
+            <p class="text-sm text-zinc-400 mb-3">Cor de identificação</p>
+            <div class="grid grid-cols-5 gap-3 mb-6">
+                <button onclick="selecionarCor(this)" data-cor="#a855f7" class="h-12 rounded-2xl bg-violet-500"></button>
+                <button onclick="selecionarCor(this)" data-cor="#22d3ee" class="h-12 rounded-2xl bg-cyan-400"></button>
+                <button onclick="selecionarCor(this)" data-cor="#10b981" class="h-12 rounded-2xl bg-emerald-500"></button>
+                <button onclick="selecionarCor(this)" data-cor="#f43f5e" class="h-12 rounded-2xl bg-rose-500"></button>
+                <button onclick="selecionarCor(this)" data-cor="#eab308" class="h-12 rounded-2xl bg-yellow-400"></button>
+            </div>
+            <p class="text-sm text-zinc-400 mb-3">Escolha um ícone (20 opções)</p>
+            <div id="icon-grid" class="grid grid-cols-5 gap-4 mb-8"></div>
+            <button onclick="salvarNovaDisciplina()" class="w-full py-4 bg-gradient-to-r from-violet-500 to-cyan-400 rounded-3xl font-bold text-xl">CRIAR DISCIPLINA</button>
+        </div>
+    </div>
+
+    <!-- MODAL CALENDÁRIO -->
+    <div id="modal-calendario" onclick="if(event.target.id === 'modal-calendario') fecharModalCalendario()" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-[10000]">
+        <div class="bg-zinc-900 rounded-3xl p-8 w-full max-w-lg relative">
+            <button onclick="fecharModalCalendario()" class="absolute top-6 right-6 text-4xl text-zinc-400 hover:text-white">✕</button>
+            <h3 class="text-2xl font-bold mb-2">Planejar estudo</h3>
+            <p id="modal-data" class="text-zinc-400 mb-6"></p>
+            <select id="select-disciplina" class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-6 py-4 mb-6 text-lg"></select>
+            <div class="grid grid-cols-2 gap-6">
+                <div>
+                    <label class="block text-sm text-zinc-400 mb-2">Horário de início</label>
+                    <input id="hora-inicio" type="time" value="14:00" class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-6 py-4">
+                </div>
+                <div>
+                    <label class="block text-sm text-zinc-400 mb-2">Horas que deseja estudar</label>
+                    <input id="horas-planejadas" type="number" step="0.5" value="2" class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-6 py-4">
+                    <p id="pomodoros-estimados" class="text-xs text-emerald-400 mt-1"></p>
+                </div>
+            </div>
+            <div class="flex gap-3 mt-8">
+                <button onclick="fecharModalCalendario()" class="flex-1 py-4 bg-zinc-800 hover:bg-zinc-700 rounded-3xl font-bold">Cancelar</button>
+                <button onclick="salvarPlanejamento()" class="flex-1 py-4 bg-gradient-to-r from-emerald-500 to-cyan-400 rounded-3xl font-bold">Salvar Planejamento</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL INICIAR SESSÃO (clicar na disciplina) -->
+    <div id="modal-sessao" onclick="if(event.target.id === 'modal-sessao') fecharModalSessao()" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-[10000]">
+        <div class="bg-zinc-900 rounded-3xl p-8 w-full max-w-md">
+            <h3 class="text-2xl font-bold mb-2">Iniciar Sessão de Estudos</h3>
+            <p id="modal-disciplina-nome" class="text-violet-300 mb-6 font-medium"></p>
+            
+            <label class="block text-sm text-zinc-400 mb-2">Quanto tempo deseja estudar hoje? (em minutos)</label>
+            <input id="tempo-sessao" type="number" value="50" class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-6 py-4 text-lg mb-4" oninput="calcularPomodoros()">
+            
+            <div class="bg-zinc-800 rounded-2xl p-4 mb-6">
+                <p class="text-sm text-zinc-400">Isso equivale a:</p>
+                <p id="resultado-calculo" class="text-lg font-semibold text-emerald-400"></p>
+            </div>
+
+            <div class="flex gap-3">
+                <button onclick="fecharModalSessao()" class="flex-1 py-4 bg-zinc-800 hover:bg-zinc-700 rounded-3xl font-bold">Cancelar</button>
+                <button onclick="iniciarSessaoPomodoro()" class="flex-1 py-4 bg-gradient-to-r from-emerald-500 to-cyan-400 rounded-3xl font-bold">Iniciar Pomodoro</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let disciplinas = JSON.parse(localStorage.getItem('disciplinas')) || [];
+        let planejamentos = JSON.parse(localStorage.getItem('planejamentos')) || [];
+        let corSelecionada = '#a855f7';
+        let iconeSelecionado = '📚';
+        let mesAtual = new Date().getMonth();
+        let anoAtual = new Date().getFullYear();
+        const iconesDisponiveis = ['📚','📖','💻','🧪','📐','⚛️','🌍','📜','🧬','🔬','📊','🎓','🧠','📝','📅','⏰','🚀','🔍','🧩','🧮'];
+
+        // Timer Pomodoro
+        let timerInterval = null;
+        let tempoRestante = 1500;
+        let modoAtual = 'foco';
+        let ciclos = 0;
+        let disciplinaTimer = null;
+
+        function tocarSom() {
+            const audio = new Audio('https://freesound.org/data/previews/276/276951_5121236-lq.mp3');
+            audio.play().catch(() => {});
+        }
+
+        function iniciarPomodoro(id) {
+            disciplinaTimer = disciplinas.find(d => d.id === id);
+            if (!disciplinaTimer) return;
+            tempoRestante = 25 * 60;
+            modoAtual = 'foco';
+            ciclos = 0;
+            document.getElementById('timer-icon').innerHTML = disciplinaTimer.icon;
+            document.getElementById('timer-disciplina').innerHTML = disciplinaTimer.nome;
+            document.getElementById('timer-overlay').classList.remove('hidden');
+            document.getElementById('timer-status').innerHTML = 'FOCO • 25 MINUTOS';
+            atualizarTimerDisplay();
+            timerInterval = setInterval(contarTimer, 1000);
+        }
+
+        function contarTimer() {
+            tempoRestante--;
+            atualizarTimerDisplay();
+            if (tempoRestante <= 0) {
+                clearInterval(timerInterval);
+                tocarSom();
+                if (modoAtual === 'foco') {
+                    ciclos++;
+                    if (ciclos >= 4) {
+                        modoAtual = 'pausaLonga';
+                        tempoRestante = 20 * 60;
+                        document.getElementById('timer-status').innerHTML = 'PAUSA LONGA • 20 MIN';
+                    } else {
+                        modoAtual = 'pausaCurta';
+                        tempoRestante = 5 * 60;
+                        document.getElementById('timer-status').innerHTML = 'PAUSA • 5 MINUTOS';
+                    }
+                } else {
+                    modoAtual = 'foco';
+                    tempoRestante = 25 * 60;
+                    document.getElementById('timer-status').innerHTML = 'FOCO • 25 MINUTOS';
+                }
+                atualizarTimerDisplay();
+                timerInterval = setInterval(contarTimer, 1000);
+            }
+        }
+
+        function atualizarTimerDisplay() {
+            const min = Math.floor(tempoRestante / 60);
+            const seg = tempoRestante % 60;
+            document.getElementById('timer-display').textContent = `${min.toString().padStart(2,'0')}:${seg.toString().padStart(2,'0')}`;
+        }
+
+        function pausarTimer() { clearInterval(timerInterval); }
+        function pularTimer() { clearInterval(timerInterval); contarTimer(); }
+        function finalizarTimer() {
+            clearInterval(timerInterval);
+            document.getElementById('timer-overlay').classList.add('hidden');
+            if (disciplinaTimer) {
+                disciplinaTimer.pomos += ciclos;
+                disciplinaTimer.totalHoras += Math.round((ciclos * 25) / 60);
+                localStorage.setItem('disciplinas', JSON.stringify(disciplinas));
+                renderizarDisciplinas();
+                atualizarGraficos();
+            }
+        }
+
+        // Lembretes
+        function verificarLembretes() {
+            const agora = new Date();
+            const horaAtual = `${agora.getHours().toString().padStart(2,'0')}:${agora.getMinutes().toString().padStart(2,'0')}`;
+            const dataHoje = `${agora.getFullYear()}-${String(agora.getMonth()+1).padStart(2,'0')}-${String(agora.getDate()).padStart(2,'0')}`;
+            const lembrete = planejamentos.find(p => p.data === dataHoje && p.horaInicio === horaAtual);
+            if (lembrete) {
+                const dis = disciplinas.find(d => d.id === lembrete.disciplinaId);
+                if (dis) {
+                    tocarSom();
+                    alert(`🔔 LEMBRETE: Hora de estudar!\n\n${dis.icon} ${dis.nome}\nHorário: ${lembrete.horaInicio}`);
+                }
+            }
+        }
+
+        // Modal Sessão (nova feature)
+        let disciplinaSelecionadaId = null;
+
+        function abrirModalSessao(id) {
+            disciplinaSelecionadaId = id;
+            const dis = disciplinas.find(d => d.id === id);
+            if (!dis) return;
+            document.getElementById('modal-disciplina-nome').innerHTML = `${dis.icon} ${dis.nome}`;
+            document.getElementById('tempo-sessao').value = 50;
+            calcularPomodoros();
+            document.getElementById('modal-sessao').classList.remove('hidden');
+        }
+
+        function calcularPomodoros() {
+            const minutos = parseInt(document.getElementById('tempo-sessao').value) || 0;
+            const pomos = Math.ceil(minutos / 25);
+            const pausasCurtas = pomos > 1 ? pomos - 1 : 0;
+            document.getElementById('resultado-calculo').innerHTML = 
+                `${pomos} pomodoros + ${pausasCurtas} pausa(s) curta(s)`;
+        }
+
+        function iniciarSessaoPomodoro() {
+            fecharModalSessao();
+            if (disciplinaSelecionadaId) {
+                iniciarPomodoro(disciplinaSelecionadaId);
+            }
+        }
+
+        function fecharModalSessao() {
+            document.getElementById('modal-sessao').classList.add('hidden');
+        }
+
+        // Funções existentes (restauradas)
+        function renderizarDisciplinas() {
+            const container = document.getElementById('lista-disciplinas');
+            container.innerHTML = disciplinas.length === 0 
+                ? `<p class="text-zinc-500 text-center py-10">Nenhuma disciplina ainda.<br>Clique em "Nova disciplina"</p>` : '';
+
+            disciplinas.forEach(dis => {
+                const dataAcesso = dis.ultimoAcesso ? new Date(dis.ultimoAcesso).toLocaleString('pt-BR') : '—';
+                const div = document.createElement('div');
+                div.className = `flex items-center gap-x-4 p-4 rounded-3xl cursor-pointer hover:scale-105 border-l-4`;
+                div.style.borderLeftColor = dis.cor;
+                div.innerHTML = `<span class="text-4xl">${dis.icon}</span><div class="flex-1"><p class="font-semibold">${dis.nome}</p><p class="text-xs text-zinc-400">Criado em: ${dataAcesso}</p></div>`;
+                div.onclick = () => abrirModalSessao(dis.id);
+                container.appendChild(div);
+            });
+        }
+
+        function atualizarGraficos() {
+            if (window.chartBar) window.chartBar.destroy();
+            window.chartBar = new Chart(document.getElementById('chart-tempo'), {
+                type: 'bar', data: { labels: disciplinas.map(d => d.nome), datasets: [{ label: 'Horas', data: disciplinas.map(d => d.totalHoras || 0), backgroundColor: disciplinas.map(d => d.cor), borderRadius: 12 }] },
+                options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } }}
+            });
+
+            if (window.chartDonut) window.chartDonut.destroy();
+            window.chartDonut = new Chart(document.getElementById('chart-pomos'), {
+                type: 'doughnut', data: { labels: disciplinas.map(d => d.nome), datasets: [{ data: disciplinas.map(d => d.pomos || 0), backgroundColor: disciplinas.map(d => d.cor), borderColor: '#09090b', borderWidth: 5 }] },
+                options: { cutout: '78%', plugins: { legend: { position: 'bottom', labels: { color: '#d1d5db' } } }}
+            });
+        }
+
+        function renderizarCalendario() {
+            const container = document.getElementById('calendario-grid');
+            container.innerHTML = '';
+            const dias = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+            dias.forEach(d => {
+                const el = document.createElement('div');
+                el.className = "text-xs font-medium text-zinc-400 py-2";
+                el.textContent = d;
+                container.appendChild(el);
+            });
+
+            const primeiroDia = new Date(anoAtual, mesAtual, 1).getDay();
+            const ultimoDia = new Date(anoAtual, mesAtual + 1, 0).getDate();
+
+            document.getElementById('mes-atual').textContent = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(new Date(anoAtual, mesAtual));
+
+            for (let i = 0; i < primeiroDia; i++) container.innerHTML += `<div class="h-20"></div>`;
+
+            for (let dia = 1; dia <= ultimoDia; dia++) {
+                const dataStr = `${anoAtual}-${String(mesAtual+1).padStart(2,'0')}-${String(dia).padStart(2,'0')}`;
+                const planejamento = planejamentos.find(p => p.data === dataStr);
+                const temPlanejamento = !!planejamento;
+                const disciplina = temPlanejamento ? disciplinas.find(d => d.id === planejamento.disciplinaId) : null;
+
+                const div = document.createElement('div');
+                div.className = `calendar-day h-20 flex flex-col items-center justify-center border border-zinc-700 rounded-2xl text-sm cursor-pointer ${temPlanejamento ? 'planejado' : ''}`;
+                div.innerHTML = `<span class="font-semibold">${dia}</span>`;
+                if (temPlanejamento && disciplina) div.innerHTML += `<span class="text-xl mt-1">${disciplina.icon}</span>`;
+                div.onclick = () => abrirModalPlanejamento(dataStr, dia);
+                container.appendChild(div);
+            }
+        }
+
+        function mudarMes(delta) {
+            mesAtual += delta;
+            if (mesAtual > 11) { mesAtual = 0; anoAtual++; }
+            if (mesAtual < 0) { mesAtual = 11; anoAtual--; }
+            renderizarCalendario();
+        }
+
+        function abrirModalPlanejamento(dataStr, dia) {
+            document.getElementById('modal-calendario').classList.remove('hidden');
+            document.getElementById('modal-data').textContent = `Dia ${dia} • ${new Intl.DateTimeFormat('pt-BR').format(new Date(dataStr))}`;
+            const select = document.getElementById('select-disciplina');
+            select.innerHTML = disciplinas.map(d => `<option value="${d.id}">${d.icon} ${d.nome}</option>`).join('');
+        }
+
+        function salvarPlanejamento() {
+            const dataStr = document.getElementById('modal-data').textContent.split('•')[0].trim().replace('Dia ', '');
+            const fullDate = `${anoAtual}-${String(mesAtual+1).padStart(2,'0')}-${String(dataStr).padStart(2,'0')}`;
+            const disciplinaId = parseInt(document.getElementById('select-disciplina').value);
+            const horas = parseFloat(document.getElementById('horas-planejadas').value) || 1;
+            const horaInicio = document.getElementById('hora-inicio').value;
+
+            planejamentos.push({ id: Date.now(), data: fullDate, disciplinaId, horas, horaInicio });
+            localStorage.setItem('planejamentos', JSON.stringify(planejamentos));
+            fecharModalCalendario();
+            renderizarCalendario();
+            alert('✅ Planejamento salvo!');
+        }
+
+        function fecharModalCalendario() { document.getElementById('modal-calendario').classList.add('hidden'); }
+
+        function adicionarDisciplina() {
+            document.getElementById('modal-disciplina').classList.remove('hidden');
+            const grid = document.getElementById('icon-grid');
+            grid.innerHTML = '';
+            iconesDisponiveis.forEach(icon => {
+                const btn = document.createElement('button');
+                btn.className = `text-4xl hover:scale-125 transition-all ${icon === iconeSelecionado ? 'ring-2 ring-violet-400' : ''}`;
+                btn.textContent = icon;
+                btn.onclick = () => {
+                    iconeSelecionado = icon;
+                    grid.querySelectorAll('button').forEach(b => b.classList.remove('ring-2','ring-violet-400'));
+                    btn.classList.add('ring-2','ring-violet-400');
+                };
+                grid.appendChild(btn);
+            });
+        }
+
+        function selecionarCor(btn) { corSelecionada = btn.dataset.cor; }
+
+        function salvarNovaDisciplina() {
+            const nome = document.getElementById('nome-disciplina').value.trim();
+            if (!nome) return alert("Digite o nome da disciplina!");
+            const nova = { id: Date.now(), nome, cor: corSelecionada, icon: iconeSelecionado, totalHoras: 0, pomos: 0, ultimoAcesso: new Date().toISOString() };
+            disciplinas.push(nova);
+            localStorage.setItem('disciplinas', JSON.stringify(disciplinas));
+            fecharModalDisciplina();
+            renderizarDisciplinas();
+            atualizarGraficos();
+        }
+
+        function fecharModalDisciplina() {
+            document.getElementById('modal-disciplina').classList.add('hidden');
+            document.getElementById('nome-disciplina').value = '';
+        }
+
+        function limparTodosDados() {
+            if (confirm("Apagar TODOS os dados permanentemente?")) {
+                localStorage.clear();
+                disciplinas = [];
+                planejamentos = [];
+                renderizarDisciplinas();
+                atualizarGraficos();
+                renderizarCalendario();
+            }
+        }
+
+        function init() {
+            renderizarDisciplinas();
+            atualizarGraficos();
+            renderizarCalendario();
+            setInterval(verificarLembretes, 60000);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
